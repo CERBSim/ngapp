@@ -19,7 +19,6 @@ import contextvars
 import functools
 import importlib
 import logging
-import re
 import threading
 import time
 import weakref
@@ -59,19 +58,9 @@ def current_job() -> "JobSession | None":
 
 
 def _memory_mb(memory) -> int | None:
-    if memory is None:
-        return None
-    if isinstance(memory, (int, float)):
-        return int(memory)
-    m = re.fullmatch(
-        r"\s*(\d+(?:\.\d+)?)\s*([kmgt]?)i?b?\s*", str(memory).lower()
-    )
-    if m is None:
-        raise ValueError(
-            f"invalid memory {memory!r}, e.g. 512 (MB), '512M' or '8G'"
-        )
-    factor = {"k": 1 / 1024, "": 1, "m": 1, "g": 1024, "t": 1024**2}[m.group(2)]
-    return max(1, int(float(m.group(1)) * factor))
+    from .utils import parse_memory
+
+    return None if memory is None else parse_memory(memory)
 
 
 @dataclass(frozen=True)
@@ -81,27 +70,23 @@ class ComputeSpec:
     env: str = "default"
     cpus: int | None = None
     memory_mb: int | None = None
-    gpus: int = 0
-    gpu_type: str = ""
-    scratch_gb: int = 0
+    gpu_memory_mb: int = 0
+    scratch_mb: int = 0
     timeout: int | None = None
     max_attempts: int = 1
     restart: str = "none"
     cancel_previous: bool = False
     reuse: bool = False
-    priority: int = 0
     merge: bool = True
 
     def resources(self) -> dict:
-        res = {"gpus": self.gpus}
+        res = {"gpu_memory_mb": self.gpu_memory_mb}
         if self.cpus is not None:
             res["cpus"] = self.cpus
         if self.memory_mb is not None:
             res["memory_mb"] = self.memory_mb
-        if self.gpu_type:
-            res["gpu_type"] = self.gpu_type
-        if self.scratch_gb:
-            res["scratch_gb"] = self.scratch_gb
+        if self.scratch_mb:
+            res["scratch_mb"] = self.scratch_mb
         return res
 
     def policy(self) -> dict:
@@ -110,7 +95,6 @@ class ComputeSpec:
             "restart": self.restart,
             "cancel_previous": self.cancel_previous,
             "reuse": self.reuse,
-            "priority": self.priority,
             "merge": self.merge,
         }
         if self.timeout is not None:
@@ -123,9 +107,8 @@ def compute(
     *,
     cpus=None,
     memory=None,
-    gpus=0,
-    gpu_type="",
-    scratch_gb=0,
+    gpu_memory=0,
+    scratch=0,
     timeout=None,
     max_attempts=1,
     restart="none",
@@ -133,7 +116,6 @@ def compute(
     parallel=False,
     lock_inputs=False,
     reuse=False,
-    priority=0,
     merge=True,
     _legacy=None,
 ):
@@ -142,7 +124,8 @@ def compute(
     on the resulting revision; it returns a JobHandle. Inside a job (and in
     nested calls) the method runs directly.
 
-    memory: MB, or a string like "8G"; timeout: seconds per attempt;
+    memory, gpu_memory, scratch: MB, or a string like "8G"; a job runs on one
+    gpu, gpu_memory reserves part of it (jobs share a gpu); timeout: seconds per attempt;
     restart: "none" or "checkpoint" (a further attempt continues from the last
     checkpoint of its run); cancel_previous: cancel unfinished jobs of the same
     function; reuse: an identical submission reuses a succeeded run instead
@@ -167,15 +150,13 @@ def compute(
         env_name,
         cpus,
         _memory_mb(memory),
-        gpus,
-        gpu_type,
-        scratch_gb,
+        _memory_mb(gpu_memory) or 0,
+        _memory_mb(scratch) or 0,
         timeout,
         max_attempts,
         restart,
         cancel_previous,
         reuse,
-        priority,
         merge,
     )
 

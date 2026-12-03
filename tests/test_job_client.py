@@ -296,23 +296,26 @@ def test_reported_capacity(tmp_path):
         name="t",
         work_root=tmp_path,
         gpus=2,
-        scratch_gb=10,
+        gpu_memory=1000,
+        scratch=10240,
     )
     runner.cache = type("C", (), {"cached_envs": lambda self: []})()
     runner.sandbox = type("S", (), {"name": "none"})()
     runner.services = type("V", (), {"reserved": lambda self: (1, 200)})()
 
-    def job(cpus, memory, gpus, scratch_gb):
-        fields = {"cpus": cpus, "memory": memory, "gpus": gpus}
-        return type("J", (), {**fields, "scratch_gb": scratch_gb})()
+    def job(cpus, memory, gpus, gpu_memory, scratch):
+        fields = {"cpus": cpus, "memory": memory, "gpus": gpus, "gpu_memory": gpu_memory}
+        return type("J", (), {**fields, "scratch": scratch})()
 
-    runner.jobs[6] = job(2, 100, [0], 3)
-    runner.reporting[7] = job(1, 50, [1], 2)
+    runner.jobs[6] = job(2, 100, [0], 400, 3072)
+    runner.reporting[7] = job(1, 50, [0], 300, 2048)
     state = runner.state()
     assert (state["cpus"], state["memory"]) == (7, 800)
     assert (state["free_cpus"], state["free_memory"]) == (5, 700)
-    assert (state["free_gpus"], state["free_scratch_gb"]) == (1, 7)
-    assert runner.free() == (5, 700) and runner.free_gpus() == [1]
+    assert (state["free_gpu_memory_mb"], state["free_scratch_mb"]) == (1000, 7168)
+    assert runner.free() == (5, 700)
+    assert runner.free_gpu_memory() == {0: 600, 1: 1000}
+    assert runner.pick_gpu(250) == 0 and runner.pick_gpu(700) == 1 and runner.pick_gpu(1001) is None
     assert sorted(runner.running_jobs()) == [6, 7]
 
 

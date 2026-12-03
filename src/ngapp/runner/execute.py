@@ -239,7 +239,8 @@ class JobExecution(threading.Thread):
         self.cpus = assignment["cpus"]
         self.memory = assignment["memory_mb"]
         self.gpus = gpus or []
-        self.scratch_gb = assignment.get("scratch_gb", 0)
+        self.gpu_memory = assignment.get("gpu_memory_mb", 0)
+        self.scratch = assignment.get("scratch_mb", 0)
         lease = assignment.get("lease_s", 90)
         self.heartbeat_interval = max(0.2, min(HEARTBEAT_INTERVAL, lease / 3))
         self.client = client

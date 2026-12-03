@@ -1403,14 +1403,32 @@ ENV PATH="/opt/venv/bin:$PATH"
 """
 
 
+def parse_memory(value) -> int:
+    """Memory-like quantity in MB: 512 (MB), "512M", "8G", "1T", "16GiB" """
+    import re
+
+    if isinstance(value, (int, float)):
+        return int(value)
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([kmgt]?)i?b?\s*", str(value).lower())
+    if m is None:
+        raise ValueError(f"invalid memory {value!r}, e.g. 512 (MB), '512M' or '8G'")
+    factor = {"k": 1 / 1024, "": 1, "m": 1, "g": 1024, "t": 1024**2}[m.group(2)]
+    return max(1, int(float(m.group(1)) * factor))
+
+
 class ComputeEnvironment(pydantic.BaseModel):
-    """Defines the maximal resource usage and type of compute environments on the backend"""
+    """Defines the resources of compute environments on the backend; memory values are in MB,
+    strings like "512M" or "8G" are accepted"""
 
     model_config = pydantic.ConfigDict(extra="forbid")
 
     name: str = "default"
+    # the most a job may use; a call gets cpus/memory by default and may only reduce
+    # them, gpu memory and scratch are only reserved when a call asks (0 = not available)
     cpus: int = 1
-    memory: str = "1G"
+    memory: int = 1024
+    gpu_memory: int = 0
+    scratch: int = 0
     env_type: typing.Literal["venv", "docker", "local"] = "venv"
     dockerfile: str = DEFAULT_DOCKERFILE
     pip_dependencies: list[str] = []
@@ -1422,6 +1440,11 @@ class ComputeEnvironment(pydantic.BaseModel):
     api: bool = False
     api_workers: int = 1
     api_timeout: int = 30  # seconds per call
+
+    @pydantic.field_validator("memory", "gpu_memory", "scratch", mode="before")
+    @classmethod
+    def _mb(cls, value):
+        return parse_memory(value)
 
     def __call__(self, *args, **kwargs):
         return compute_node(*args, **kwargs, compute_env=self)

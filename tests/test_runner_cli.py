@@ -37,7 +37,7 @@ def test_normal_runner_defaults(tmp_path, monkeypatch):
         kw["cpus"] == (os.cpu_count() or 1)
         and kw["memory"] == cli.total_memory_mb()
     )
-    assert (kw["gpus"], kw["gpu_type"]) == (0, "")
+    assert (kw["gpus"], kw["gpu_memory"], kw["scratch"]) == (0, 0, 0)
 
     cli.main(
         [
@@ -48,17 +48,15 @@ def test_normal_runner_defaults(tmp_path, monkeypatch):
             "2G",
             "--gpus",
             "1",
-            "--gpu-type",
-            "h100",
+            "--gpu-memory",
+            "80G",
+            "--scratch",
+            "100G",
         ]
     )
     kw = FakeRunner.created.pop().kwargs
-    assert (kw["cpus"], kw["memory"], kw["gpus"], kw["gpu_type"]) == (
-        3,
-        2048,
-        1,
-        "h100",
-    )
+    assert (kw["cpus"], kw["memory"], kw["gpus"]) == (3, 2048, 1)
+    assert (kw["gpu_memory"], kw["scratch"]) == (81920, 102400)
 
 
 def test_peak_memory_units():

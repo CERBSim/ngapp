@@ -1734,7 +1734,6 @@ class SQLiteServer:
                 "timeout_s": 3600,
                 "cancel_previous": False,
                 "reuse": True,
-                "priority": 0,
                 "merge": True,
                 **request.policy,
             }
@@ -1861,11 +1860,10 @@ class SQLiteServer:
             info = job.info()
             if job.status == "queued":
                 # 1 for the next job to be claimed
-                order = (-job.policy.get("priority", 0), job.id)
                 info.queue_position = 1 + sum(
                     1
                     for j in self._jobs_where(c, "status = 'queued'")
-                    if (-j.policy.get("priority", 0), j.id) < order
+                    if j.id < job.id
                 )
             elif job.status == "running":
                 row = c.execute(
@@ -2261,9 +2259,7 @@ class SQLiteServer:
             queued = [j for j in self._claimable(c) if job_id in (None, j.id)]
             if not queued:
                 return None
-            job = min(
-                queued, key=lambda j: (-j.policy.get("priority", 0), j.id)
-            )
+            job = min(queued, key=lambda j: j.id)
             job.attempt += 1
             job.status, job.commit_seq = "assigned", 0
             self._save_job(c, job, runner=runner)

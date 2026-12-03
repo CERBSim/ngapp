@@ -58,8 +58,8 @@ def get_parser():
     parser.add_argument("--cpus", type=int, default=os.cpu_count() or 1, help="cpus offered to jobs (default: all)")
     parser.add_argument("--memory", default=f"{total_memory_mb()}M", help="memory offered to jobs, e.g. 32GB (default: all)")
     parser.add_argument("--gpus", type=int, default=0, help="gpus offered to jobs (device indices 0..n-1)")
-    parser.add_argument("--gpu-type", default="", help="gpu type name jobs can ask for, e.g. h100")
-    parser.add_argument("--scratch", type=int, default=0, help="scratch space offered to jobs in GB")
+    parser.add_argument("--gpu-memory", default="0", help="memory per gpu offered to jobs, e.g. 80GB")
+    parser.add_argument("--scratch", default="0", help="scratch space offered to jobs, e.g. 100GB (plain number = MB)")
     parser.add_argument("--sandbox", choices=["apptainer", "none"], default="apptainer")
     parser.add_argument(
         "--source", type=Path, action="append", default=[],
@@ -161,8 +161,8 @@ def main(argv=None):
         services_dir=args.services_dir,
         log=log,
         gpus=args.gpus,
-        gpu_type=args.gpu_type,
-        scratch_gb=args.scratch,
+        gpu_memory=parse_memory(args.gpu_memory),
+        scratch=parse_memory(args.scratch),
     )
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: runner.shutdown())

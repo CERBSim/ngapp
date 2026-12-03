@@ -49,8 +49,8 @@ class Runner:
         services_dir: Path | None = None,
         log=print,
         gpus: int = 0,
-        gpu_type: str = "",
-        scratch_gb: int = 0,
+        gpu_memory: int = 0,
+        scratch: int = 0,
         heartbeat_interval: float = HEARTBEAT_INTERVAL,
     ):
         self.client = client
@@ -59,8 +59,8 @@ class Runner:
         self.cpus = cpus
         self.memory = memory
         self.gpus = gpus
-        self.gpu_type = gpu_type
-        self.scratch_gb = scratch_gb
+        self.gpu_memory = gpu_memory  # MB per device
+        self.scratch = scratch  # MB
         self.heartbeat_interval = heartbeat_interval
         self.name = name
         self.work_root = work_root
@@ -99,12 +99,21 @@ class Runner:
         memory = self.memory - r_memory - sum(j.memory for j in jobs)
         return cpus, memory
 
-    def free_gpus(self) -> list[int]:
-        used = {g for j in self._holding() for g in j.gpus}
-        return [g for g in range(self.gpus) if g not in used]
+    def free_gpu_memory(self) -> dict[int, int]:
+        """Free MB per gpu device"""
+        free = {g: self.gpu_memory for g in range(self.gpus)}
+        for j in self._holding():
+            for g in j.gpus:
+                free[g] -= j.gpu_memory
+        return free
+
+    def pick_gpu(self, memory_mb: int) -> int | None:
+        """Device with the least free memory that still fits the job"""
+        fits = [(free, g) for g, free in self.free_gpu_memory().items() if free >= memory_mb]
+        return min(fits)[1] if fits else None
 
     def free_scratch(self) -> int:
-        return self.scratch_gb - sum(j.scratch_gb for j in self._holding())
+        return self.scratch - sum(j.scratch for j in self._holding())
 
     def state(self) -> dict:
         r_cpus, r_memory = self._reserved()
@@ -115,10 +124,10 @@ class Runner:
             "free_cpus": free_cpus,
             "free_memory": free_memory,
             "gpus": self.gpus,
-            "free_gpus": len(self.free_gpus()),
-            "gpu_type": self.gpu_type,
-            "scratch_gb": self.scratch_gb,
-            "free_scratch_gb": self.free_scratch(),
+            "gpu_memory_mb": self.gpu_memory,
+            "free_gpu_memory_mb": max(self.free_gpu_memory().values(), default=0),
+            "scratch_mb": self.scratch,
+            "free_scratch_mb": self.free_scratch(),
             "cached_envs": self.cache.cached_envs(),
             "sandbox": self.sandbox.name,
             "version": __version__,
@@ -176,11 +185,13 @@ class Runner:
                 self._give_back(assignment, "runner shutting down")
                 break
             free_cpus, free_memory = self.free()
-            gpus = self.free_gpus()[: assignment.get("gpus", 0)]
+            gpu_memory = assignment.get("gpu_memory_mb", 0)
+            gpu = self.pick_gpu(gpu_memory) if gpu_memory else None
+            gpus = [gpu] if gpu is not None else []
             if (
                 assignment["cpus"] > free_cpus
                 or assignment["memory_mb"] > free_memory
-                or len(gpus) < assignment.get("gpus", 0)
+                or (gpu_memory and gpu is None)
             ):
                 self._give_back(assignment, "runner capacity changed")
                 self.wake.wait(1)
@@ -208,7 +219,7 @@ class Runner:
             )
             self.log(
                 f"[job {job.job_id}] assigned ({job.cpus} cpus, {job.memory} MB, "
-                f"{len(gpus)} gpus, attempt {job.attempt})"
+                f"{gpu_memory} MB gpu, attempt {job.attempt})"
             )
             job.start()
         self._stop_jobs()
