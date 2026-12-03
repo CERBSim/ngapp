@@ -29,6 +29,8 @@ def upload_app(
     """Build packages and post the app config to /app_admin/update_app"""
     t = str(datetime.datetime.now()).split(".")[0].split(" ")[1]
     print(f"{t} Update app '{config.name}', id = {app_id}")
+    if config.access is not None:
+        print("Warning: AppConfig(access=...) is ignored, access is managed on the platform")
     config_dump = config.model_dump(exclude_defaults=True)
     config_dump.pop("compute_dependencies", None)  # resolved here, not used by the backend
     config.create_frontend_package()

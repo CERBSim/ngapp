@@ -98,14 +98,10 @@ class AccessLevel(IntEnum):
 
 
 class AppAccessConfig(pydantic.BaseModel):
-    """Level of public apps and trial settings"""
+    """Deprecated and ignored: who may use an app (published level, trials) is managed on
+    the platform, not in the app's code"""
 
-    model_config = pydantic.ConfigDict(extra="forbid")
-
-    default_level: AccessLevel = AccessLevel.STANDARD
-    enable_trial: bool = False
-    auto_grant_trial: bool = False
-    trial_days: int = 21
+    model_config = pydantic.ConfigDict(extra="allow")
 
 
 class PythonPackage(pydantic.BaseModel):
@@ -142,7 +138,7 @@ class AppConfig(pydantic.BaseModel):
     logo: dict = {}
 
     compute_environments: list[ComputeEnvironment] = []
-    access: AppAccessConfig = AppAccessConfig()
+    access: AppAccessConfig | None = pydantic.Field(default=None, exclude=True)  # deprecated
     local_cases: bool = True
 
     frontend_package: bytes = b""
