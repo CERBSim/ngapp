@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import webbrowser
+import shlex
 from collections.abc import Callable
 from pathlib import Path
 from threading import Event, Thread
@@ -368,7 +369,7 @@ def host_local_app(
 
         if start_browser:
             if os.environ.get("NGAPP_BROWSER"):
-                args = os.environ.get("NGAPP_BROWSER").split()
+                args = shlex.split(os.environ.get("NGAPP_BROWSER"))
             else:
                 args = [None]
             browser = args.pop(0)
