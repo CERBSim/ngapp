@@ -368,10 +368,13 @@ def host_local_app(
                 print("Failed to write NGAPP_TEST_URL_FILE:", e)
 
         if start_browser:
-            if os.environ.get("NGAPP_BROWSER"):
-                args = shlex.split(os.environ.get("NGAPP_BROWSER"))
-            else:
+            env_browser = os.environ.get("NGAPP_BROWSER")
+            if not env_browser:
                 args = [None]
+            elif Path(env_browser).is_file():
+                args = [env_browser]
+            else:
+                args = shlex.split(env_browser)
             browser = args.pop(0)
             browser_path = None
             if browser:
