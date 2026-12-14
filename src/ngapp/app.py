@@ -157,7 +157,8 @@ class AppConfig(pydantic.BaseModel):
 
     def create_frontend_package(self):
         self.frontend_package = utils.zip_modules(
-            [self.python_package_name] + self.frontend_dependencies
+            [self.python_package_name] + self.frontend_dependencies,
+            hide_backend=self.python_package_name,
         )
 
     def create_backend_packages(

@@ -37,7 +37,7 @@ def build_app(app: str, app_id: int, output_dir: Path):
         )
 
     (output_dir / config.python_package_name).write_bytes(
-        zip_modules([config.python_package_name])
+        zip_modules([config.python_package_name], hide_backend=config.python_package_name)
     )
 
     return {

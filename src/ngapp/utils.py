@@ -1143,23 +1143,26 @@ def _write_dist_info(root: str, module_name: str):
 
 
 def zip_modules(
-    modules: list[str], dist_info: bool = False, exclude_backend: bool = True
+    modules: list[str], dist_info: bool = False, hide_backend: str | None = None
 ) -> bytes:
     """Zip a list of python modules and return the zip file as a bytes object;
     with dist_info the zip carries the metadata of their distributions,
-    exclude_backend drops all paths containing "backend" (browser packages)"""
-    ignore = ["*__pycache__*"] + (["*backend*"] if exclude_backend else [])
+    hide_backend (the app of a browser package) drops its subpackage <app>/backend"""
+    pycache = shutil.ignore_patterns("*__pycache__*")
     with tempfile.TemporaryDirectory() as root:
         for module_name in modules:
             spec = importlib.util.find_spec(module_name)
             if spec is None:
                 raise ModuleNotFoundError(f"Module {module_name} not found")
             for path in spec.submodule_search_locations:
-                shutil.copytree(
-                    path,
-                    os.path.join(root, os.path.basename(path)),
-                    ignore=shutil.ignore_patterns(*ignore),
-                )
+
+                def ignore(directory, names, path=path, hide=module_name == hide_backend):
+                    skip = pycache(directory, names)
+                    if hide and os.path.samefile(directory, path):
+                        skip |= {"backend"} & set(names)
+                    return skip
+
+                shutil.copytree(path, os.path.join(root, os.path.basename(path)), ignore=ignore)
             if dist_info:
                 _write_dist_info(root, module_name)
         with tempfile.NamedTemporaryFile(suffix=".zip") as temp:

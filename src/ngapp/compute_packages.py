@@ -504,7 +504,7 @@ def build_compute_packages(config, existing: dict, wheels_dir=None, log=print):
     def zipped(name):
         return PythonPackage(
             file_name=f"{normalize(name)}.zip",
-            package=zip_modules([name.replace("-", "_")], dist_info=True, exclude_backend=False),
+            package=zip_modules([name.replace("-", "_")], dist_info=True),
         )
 
     seen = set(provided)
