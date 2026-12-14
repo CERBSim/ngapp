@@ -25,8 +25,10 @@ def upload_app(
     build_backend_packages: bool = True,
     reload_dependencies: list[str] | None = None,
     wheels_dir: str | None = None,
+    channel: str | None = None,
 ):
-    """Build packages and post the app config to /app_admin/update_app"""
+    """Build packages and post the app config to /app_admin/update_app: a new release (the dev
+    channel), also in channel (published, testing) if given"""
     t = str(datetime.datetime.now()).split(".")[0].split(" ")[1]
     print(f"{t} Update app '{config.name}', id = {app_id}")
     if config.access is not None:
@@ -60,7 +62,17 @@ def upload_app(
         data={
             "app_config": config_dump,
             "reload_dependencies": reload_dependencies or [],
+            "channel": channel,
         },
+    )
+
+
+def add_channel_argument(parser):
+    parser.add_argument(
+        "--channel",
+        choices=["published", "testing"],
+        help="also point this channel at the new release (default: only dev, the app's "
+        "developers see it; the first release is published)",
     )
 
 
@@ -108,6 +120,7 @@ def main():
         metavar="DIR",
         help="also upload the wheels in DIR (prebuilt compute dependencies)",
     )
+    add_channel_argument(parser)
     args = parser.parse_args()
 
     config = load_config(args.config_module)
@@ -122,6 +135,7 @@ def main():
         app_id,
         reload_dependencies=config.frontend_dependencies,
         wheels_dir=args.wheels,
+        channel=args.channel,
     )
     print(f"Deployed '{config.name}' (id {app_id}) to {args.backend_url}")
 

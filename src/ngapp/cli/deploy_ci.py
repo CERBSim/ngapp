@@ -19,7 +19,7 @@ import urllib3
 
 from .. import api
 from ..utils import EnvironmentType, set_environment
-from .deploy import load_config, upload_app
+from .deploy import add_channel_argument, load_config, upload_app
 
 
 def id_token(audience: str) -> str:
@@ -50,6 +50,7 @@ def main():
         metavar="DIR",
         help="also upload the wheels in DIR (prebuilt compute dependencies)",
     )
+    add_channel_argument(parser)
     args = parser.parse_args()
 
     config = load_config(args.config_module)
@@ -62,6 +63,7 @@ def main():
         args.app_id,
         reload_dependencies=config.frontend_dependencies,
         wheels_dir=args.wheels,
+        channel=args.channel,
     )
     print(f"Deployed '{config.name}' (id {args.app_id}) to {args.backend_url}")
 
