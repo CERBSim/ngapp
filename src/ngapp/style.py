@@ -282,6 +282,9 @@ class StyleSheet:
         Uses ``app.call_js``, so it is safe to call during ``__init__``.
         """
         css_text = self._render()
+        # also part of the ui snapshot of the app
+        if isinstance(getattr(app, "_css", None), list):
+            app._css.append(css_text)
 
         def _inject(js):
             el = js.document.createElement("style")

@@ -3,11 +3,12 @@ import importlib
 import json
 from pathlib import Path
 
+from .. import ui_snapshot
 from ..app import AppConfig
 from ..utils import EnvironmentType, set_environment, zip_modules
 from .utils import download_frontend
 
-set_environment(None, EnvironmentType.STANDALONE)
+set_environment(EnvironmentType.STANDALONE, False)
 
 
 def build_app(app: str, app_id: int, output_dir: Path):
@@ -39,6 +40,11 @@ def build_app(app: str, app_id: int, output_dir: Path):
     (output_dir / config.python_package_name).write_bytes(
         zip_modules([config.python_package_name], hide_backend=config.python_package_name)
     )
+    snapshot = ui_snapshot.build(config, case=False)
+    if snapshot:
+        snapshot_dir = output_dir.parent / "ui_snapshot"
+        snapshot_dir.mkdir(exist_ok=True)
+        (snapshot_dir / f"{app_id}.json").write_text(snapshot)
 
     return {
         "id": app_id,

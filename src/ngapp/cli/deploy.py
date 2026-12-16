@@ -14,7 +14,7 @@ import base64
 import datetime
 import importlib
 
-from .. import api
+from .. import api, ui_snapshot
 from ..app import AppConfig
 from ..utils import EnvironmentType, calc_hash, set_environment
 
@@ -63,6 +63,7 @@ def upload_app(
             "app_config": config_dump,
             "reload_dependencies": reload_dependencies or [],
             "channel": channel,
+            "ui_snapshot": ui_snapshot.build(config),
         },
     )
 

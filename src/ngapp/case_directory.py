@@ -199,12 +199,14 @@ class LocalDirectory(CaseDirectory):
 def available(session) -> bool:
     """A case directory exists for the case session (not for jobs and the
     static standalone mode)"""
-    from .utils import get_environment, is_pyodide
+    from .utils import EnvironmentType, get_environment
 
     if session is None or not hasattr(session, "on_info"):
         return False
     env = get_environment()
-    return env.local_cases is not None or (is_pyodide() and env.have_backend)
+    return env.local_cases is not None or (
+        env.type == EnvironmentType.PYODIDE and env.have_backend
+    )
 
 
 def case_directory(session) -> Optional[CaseDirectory]:

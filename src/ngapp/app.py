@@ -218,6 +218,8 @@ class App(QPage, Generic[S]):
             app_id=self._config.id,
         )
         self._default_data = None
+        # style sheets injected by StyleSheet.inject
+        self._css: list[str] = []
         self._on_exit_handlers = []
         self._usersettings: UserSettings | None = None
         self.storage = Storage(self)
