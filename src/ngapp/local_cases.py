@@ -22,6 +22,7 @@ import threading
 import zipfile
 from pathlib import Path
 
+from .components.basecomponent import creating_ui
 from .state import CaseSession, storage_set, storage_state
 from .store.sqlite import SQLiteServer
 from .store.tree import CASE_NAME
@@ -173,14 +174,14 @@ class LocalCases:
         return self.new()
 
     def new(self, name: str | None = None):
-        with self._lock:
+        with self._lock, creating_ui():
             self._close_current()
             app = self._new_app()
             self._create_session(app, name or "untitled")
             return self._show(app)
 
     def open(self, case_id: int):
-        with self._lock:
+        with self._lock, creating_ui():
             self.store.case(case_id)
             self._close_current()
             app = self._new_app()
@@ -189,7 +190,7 @@ class LocalCases:
 
     def reload(self, reload_modules=()):
         """New app instance of the reloaded code on the same case (dev mode)"""
-        with self._lock:
+        with self._lock, creating_ui():
             case_id = self.case_id
             self._close_current()
             app = self._new_app(reload_modules)
@@ -328,7 +329,7 @@ class LocalCases:
         App._dump_app()): props and storage of its components; storage values
         missing in the file are taken from ~/.cache/webapp_local_storage. The
         imported case is shown."""
-        with self._lock:
+        with self._lock, creating_ui():
             self._close_current()
             app = self._new_app()
             metadata = dict(data.get("metadata") or {})
