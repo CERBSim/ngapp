@@ -35,7 +35,8 @@ Two further rules complete it:
   in-place change, call :meth:`State.notify(key) <ngapp.state.State.notify>`.
 
 The same rule ships with the package as ``ngapp/AGENTS.md``, a compact
-reference for coding agents.
+reference for coding agents; ``ngapp/agent_docs/`` holds its detail files
+(browser runtime, components, state, visualization, compute, testing).
 
 A complete example
 ------------------

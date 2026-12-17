@@ -1,7 +1,62 @@
 # Writing ngapp apps
 
-Notes for coding agents and authors of ngapp apps. Full documentation: the
-"Reactive UI" page of the ngapp docs (`docs/reactivity.rst`).
+Notes for coding agents and authors of ngapp apps. This file holds what every
+app needs; the files in `agent_docs/` (next to this file, in the installed
+package) hold the details. Read the one that fits before you write code for
+its topic:
+
+| File | Read it when |
+|---|---|
+| `agent_docs/runtime.md` | the app does more than UI: HTTP requests, long running work, files, extra packages, JavaScript. Says what the browser runtime (pyodide) cannot do |
+| `agent_docs/components.md` | building the UI: Quasar components, props, events, slots, layout, tables, dialogs, notifications, upload and download |
+| `agent_docs/state.md` | the app has more than a few inputs: typed state with validation, nested state, what is stored in a case |
+| `agent_docs/visualization.md` | plots (plotly) and 3D views |
+| `agent_docs/compute.md` | `@compute` functions and compute environments |
+| `agent_docs/testing.md` | tests of an app without a browser |
+
+Human documentation with tutorials: the `docs/` directory of the ngapp
+repository (not part of the installed package).
+
+## Basics that are easy to get wrong
+
+- App code runs in the browser (pyodide, Python in WebAssembly) on the
+  platform and in static sites, and natively with `python -m <app> --dev`.
+  Code that works natively can fail in the browser: no threads, no
+  subprocesses, no sockets. A plain blocking call in an event handler is
+  fine there (`urllib3.request(...)`, `time.sleep`). See
+  `agent_docs/runtime.md`.
+- Quasar components are `Q<Name>` in `ngapp.components`. Children are
+  positional arguments, every Quasar prop is a keyword argument with the
+  prefix `ui_` in snake_case: `QInput(ui_label="Amount", ui_type="number",
+  ui_model_value=ref)`. Props without `ui_` (`dense=True`) raise `TypeError`.
+- Events are methods that return the component: `QBtn("Run").on_click(run)`,
+  `inp.on_update_model_value(changed)`. A handler takes no argument or the
+  event (`ev.value`, `ev.component`).
+- Lifecycle hooks are registered, not overridden: `self.on_mounted(fn)`,
+  `comp.on_unmount(fn)`, `comp.effect(fn)`. A method named `on_mounted` in
+  your class replaces the registration function and breaks the component.
+- Text and props change through observables, not through attributes:
+  `self.message = Observable("")`, `Label(self.message)`, later
+  `self.message.value = "Done"`. Assigning `label.value` or `label.text` sets
+  a Python attribute nobody reads, without an error. The same holds for
+  results: keep them in an `Observable` (or the state) and read it in the
+  `computed` or `effect` that shows them; an effect that reads plain
+  attributes (`self.mesh`) never runs again.
+- `Show`, `For` and `Dynamic` take functions that build components
+  (`lambda: Div(...)`), never components.
+- `self.state["key"]` raises `KeyError` while the key is not set; the default
+  of `self.state.ref("key", default)` is not written to the state. Read with
+  `self.state.get("key", default)` or through the ref.
+- Python functions inside prop values (for example `format` of a `QTable`
+  column) are called asynchronously by the browser and cannot produce
+  display values. Prepare display values in Python, for example formatted
+  strings in the rows of a table.
+- `self.js` and `self.quasar` (notifications, dialogs) only work once the
+  component is mounted: in event handlers, `on_mounted` and `effect`, not in
+  constructors.
+- Packages besides the standard library, ngapp, numpy and urllib3 are named
+  in `frontend_pip_dependencies` of the `AppConfig` (pure Python wheels or
+  packages built for pyodide).
 
 ## The rule
 
@@ -67,52 +122,6 @@ from ngapp import flush_updates
 - Assigning a plain value to a prop bound to a `computed` removes the
   binding and logs a warning.
 
-## Typed state
-
-Declare the case data in a `StateModel` (`from ngapp.state_model import
-StateModel, ref`) and use it as `App[MyState]` / `Component[MyState]`;
-`self.state` is then typed:
-
-```python
-class TankState(StateModel):
-    radius: Annotated[float, Gt(0)] = 1.0         # pydantic constraints
-    layers: int = Field(3, ge=1, title="Layers")  # or pydantic.Field
-    curves: dict[str, Curve] = {}                 # TypedDict values stay dicts
-
-class Tank(App[TankState]):
-    def __init__(self):
-        super().__init__()
-        s = self.state
-        radius = ref(lambda: s.radius)
-        QInput(ui_model_value=radius,
-               ui_error=computed(lambda: bool(radius.error.value)),
-               ui_error_message=radius.error)
-```
-
-- Every field needs a default; a key that is not set reads as its default,
-  so there is no need to write the defaults into the state.
-- Use types the case store saves (numbers, strings, lists, dicts,
-  `TypedDict`, `Literal`); values are stored as validated.
-- Setting an invalid value raises `ValueError`; setting an attribute that is
-  no field raises `AttributeError`. An invalid stored value (an old case) is
-  read as the default and logged.
-- Input text that does not validate is not stored, so the state never holds
-  half-typed text. Show `ref.error` at the input and treat it as an error of
-  the input (block runs on it).
-- Replace values, do not change them in place:
-  `s.curves = {**s.curves, key: curve}`.
-- Model functions take the state (`def params(c: Case)`); jobs get the same
-  typed state. `state.dump()` gives all fields (for fingerprints of inputs:
-  undeclared keys never end up in them).
-- A field typed with another `StateModel` (`wall: Wall`, no default) is a
-  nested state stored in the namespace `wall/`; every nested field is
-  followed on its own. Use it for groups of inputs; lists of records stay
-  plain values (`list[MyTypedDict]`) or rows of components with their own
-  `Component[RowState]`. Turning an existing field into a nested state
-  changes where it is stored (old cases read the defaults).
-- Field names must not be names of state methods (`get`, `keys`, `ns`,
-  `ref`, `dump`, ...); the class raises `TypeError` otherwise.
-
 ## Before and after
 
 Before (rebuilds on every keystroke, flickers, loses focus):
@@ -159,54 +168,6 @@ class Tank(App):
 
 A complete reference app: `tests/local_app_reactive/app.py` in the ngapp
 repository.
-
-## Compute resources
-
-A `ComputeEnvironment` in `AppConfig.compute_environments` declares the most a
-job may use; a `@compute` call may only reduce it. Memory values are MB,
-strings like `"512M"` or `"8G"` work everywhere.
-
-```python
-ComputeEnvironment(name="default", cpus=8, memory="32G", gpu_memory="80G", scratch="50G")
-
-@compute                                  # gets cpus=8, memory=32G, no gpu
-@compute(cpus=1, memory="1G")             # reduced, for cheap functions
-@compute(gpu_memory="20G", scratch="10G") # gpu and scratch only when asked
-```
-
-- `cpus`, `memory`: what a call gets when it asks for nothing; requests above
-  them are rejected. Size the environment for its largest job and reduce in
-  cheap calls, or give heavy functions their own environment (environments
-  with the same dependencies share the image).
-- `gpu_memory`, `scratch`: only reserved per call, at most the environment's
-  value; 0 (the default) means not available. A job runs on one gpu and jobs
-  share a gpu: request what the function actually allocates (a reservation,
-  not an enforced quota); the full device memory gives the gpu exclusively.
-- Queue order is not a knob: jobs of the app's administrators go first.
-
-## Testing
-
-```python
-from ngapp.test_utils import assert_stable, mount, standalone_app_test
-
-@standalone_app_test
-def test_radius():
-    app = Tank()
-    fe = mount(app)              # browser stand-in speaking the real protocol
-    fe.messages.clear()
-    with assert_stable(app):     # fails if components were recreated
-        fe.event(app.radius_input, "update:model-value", "2")
-    assert len(fe.messages) == 1 # one update message per event
-```
-
-- `fe.props(comp)`, `fe.children(comp)` (components and texts),
-  `fe.mounted`, `fe.unmount(comp)`, `fe.mount(comp)`, `fe.calls` show what
-  the browser would see.
-- `fe.event` takes the browser's event name: `"update:model-value"` for
-  inputs, `"click.stop"` for `on_click`; `fe.events(comp)` lists them.
-- `assert_stable(app, allow=(panel,))` lets components inside `panel`
-  (components or ids) be recreated. Content of `Show`, `For` and `Dynamic`
-  is not checked; adding or removing components alone does not fail.
 
 ## Warnings
 
