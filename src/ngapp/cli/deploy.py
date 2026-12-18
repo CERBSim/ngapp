@@ -71,9 +71,10 @@ def upload_app(
 def add_channel_argument(parser):
     parser.add_argument(
         "--channel",
-        choices=["published", "testing"],
+        choices=["published", "testing", "agent"],
         help="also point this channel at the new release (default: only dev, the app's "
-        "developers see it; the first release is published)",
+        "developers see it; the first release is published); agent: a draft release only "
+        "this channel points at (development agent), dev stays",
     )
 
 

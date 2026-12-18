@@ -2,6 +2,7 @@
 in a process of its own that works on the database, and the app follows its
 status through the events of the database"""
 
+import gc
 import os
 import signal
 import sys
@@ -162,6 +163,11 @@ def test_job_in_a_process(server, sched):
     assert run.outdated
     events = server.job_events("local", job.id)
     assert any(e["kind"] == "log" for e in events)
+    # Status callbacks of a handle the app does not keep
+    statuses = []
+    app.solver.mesh(order=3).on_status(statuses.append)
+    gc.collect()
+    wait(lambda: statuses[-1:] == ["succeeded"], server, sched)
 
 
 def test_checkpoints_cancel_and_crash(server, sched):

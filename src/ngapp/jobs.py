@@ -363,6 +363,8 @@ class JobHandle:
                     cb(status)
                 except Exception as e:
                     print_exception(e)
+        if status in JOB_TERMINAL and self._session.job_events is not None:
+            self._session.job_events.held.discard(self)
 
     @property
     def done(self) -> bool:
@@ -376,8 +378,11 @@ class JobHandle:
         self._session.store.cancel(self.id)
 
     def on_status(self, callback) -> callable:
-        """callback(status) on every change of the status"""
+        """callback(status) on every change of the status; the handle stays
+        alive until the job is done"""
         self._callbacks.append(callback)
+        if not self.done and self._session.job_events is not None:
+            self._session.job_events.held.add(self)
         return lambda: (
             self._callbacks.remove(callback)
             if callback in self._callbacks
@@ -498,6 +503,8 @@ class JobEvents:
         self.session = session
         self._handles: dict[int, list] = {}
         self._recent: dict[int, dict] = {}
+        # handles with status callbacks, else a dropped handle never calls them
+        self.held: set[JobHandle] = set()
         session.on_event(self._on_event)
 
     def track(self, handle: JobHandle):

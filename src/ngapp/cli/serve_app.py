@@ -14,7 +14,8 @@ from .serve_in_venv import get_args_parser
 
 async def run_process(command):
     process = await asyncio.create_subprocess_exec(*command)
-    return await process.communicate()
+    await process.communicate()
+    return process.returncode
 
 
 async def run_serve_process(command, args_object):
@@ -35,6 +36,8 @@ async def run_serve_process(command, args_object):
         args.append("--deploy")
     if args_object.wheels:
         args += ["--wheels", args_object.wheels]
+    if args_object.channel:
+        args += ["--channel", args_object.channel]
     return await run_process(args)
 
 
@@ -81,8 +84,7 @@ async def main():
             f.write(client)
 
         await run_process([sys.executable, "-m", "pip", "install", wheel_name])
-        await run_serve_process("ngapp.cli.serve_app", args)
-        return
+        sys.exit(await run_serve_process("ngapp.cli.serve_app", args))
 
     tasks = [run_serve_process("ngapp.cli.serve_in_venv", args)]
 
@@ -112,7 +114,8 @@ async def main():
                 ]
             )
         )
-    await asyncio.gather(*tasks)
+    if any(await asyncio.gather(*tasks)):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

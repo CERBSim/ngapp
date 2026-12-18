@@ -13,7 +13,7 @@ from watchdog.observers import Observer
 
 from ..app import AppConfig
 from ..utils import EnvironmentType, print_exception, set_environment
-from .deploy import upload_app
+from .deploy import add_channel_argument, upload_app
 
 
 class WatchSpec(pydantic.BaseModel):
@@ -22,6 +22,7 @@ class WatchSpec(pydantic.BaseModel):
     build_backend_packages: bool
     local_compute_env: bool
     wheels_dir: str | None = None
+    channel: str | None = None
     reload_config: bool = True
     python_module: str
     config: AppConfig | None = None
@@ -64,6 +65,7 @@ def get_args_parser(description):
         help="Also upload the wheels in DIR (prebuilt compute dependencies)",
         required=False,
     )
+    add_channel_argument(parser)
     parser.add_argument(
         "--deploy",
         help="Just deploy the package and quit, implies --build_backend_packages",
@@ -129,6 +131,7 @@ class UpdateAppHandler(EventHandler):
             self.spec.app_id,
             build_backend_packages=self.spec.build_backend_packages,
             wheels_dir=self.spec.wheels_dir,
+            channel=self.spec.channel,
             reload_dependencies=config.frontend_dependencies if self.spec.reload_config else [],
         )
 
@@ -186,6 +189,7 @@ def main():
         build_backend_packages=args.build_backend_packages,
         local_compute_env=args.local_compute_env,
         wheels_dir=args.wheels,
+        channel=args.channel,
         reload_config=True,
         python_module=args.python_package,
     )
