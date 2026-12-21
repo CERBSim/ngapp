@@ -1,8 +1,6 @@
 """Runner main loop: long-poll for jobs while capacity is free, heartbeat, self-update"""
 
-import os
 import platform
-import subprocess
 import sys
 import threading
 import time
@@ -11,6 +9,7 @@ from pathlib import Path
 import httpx
 
 from .. import __version__
+from . import update
 from .cache import Cache
 from .client import BackendClient, BackendUnavailable, Unauthorized
 from .execute import JobExecution, Sandbox, StateLog, failure_kind
@@ -21,16 +20,6 @@ BACKOFF_MAX = 10
 ANNOUNCE_TIMEOUT = 5
 STOP_WAIT = 20  # seconds the jobs have at shutdown to end and report
 PRUNE_INTERVAL = 300  # seconds between two evictions of the caches besides those at job ends
-
-
-def version_tuple(v: str) -> tuple:
-    parts = []
-    for p in v.split("."):
-        digits = "".join(c for c in p if c.isdigit())
-        if not digits:
-            break
-        parts.append(int(digits))
-    return tuple(parts)
 
 
 class Runner:
@@ -76,6 +65,8 @@ class Runner:
         self.stopping = threading.Event()  # announce the shutdown to the backend
         self.announced = threading.Event()
         self.update_to: str | None = None
+        self.software: dict | None = None
+        self.exit_code = 0
         self.last_prune = time.monotonic()
         # api services are only hosted when a services dir is given (backend host)
         self.services = ServiceManager(client, cache, sandbox, services_dir, log) if services_dir else None
@@ -311,9 +302,10 @@ class Runner:
                 response = self.client.heartbeat(state, self.running_jobs())
                 if self.services:
                     state["services"] = self.services.reconcile(response.get("services", []))
-                required = response.get("required_version") or ""
-                if required and version_tuple(required) > version_tuple(__version__) and self.self_update:
-                    self.update_to = required
+                update.confirm()
+                if self.self_update and not self.update_to:
+                    self.software = response.get("software")
+                    self.update_to = update.wanted(self.software)
                 if response.get("shutdown"):
                     self.log("backend asked us to shut down")
                     self.shutdown()
@@ -327,15 +319,11 @@ class Runner:
             self.stop.wait(5 if settling else self.heartbeat_interval)
 
     def _maybe_update(self):
-        if not self.update_to or self.running_jobs():
+        """Installs the build the backend ships once no job runs; the launcher restarts us"""
+        if not self.update_to or self.running_jobs() or self.stop.is_set():
             return
-        self.log(f"updating ngapp {__version__} -> {self.update_to}")
-        try:
-            subprocess.check_call(
-                [sys.executable, "-m", "pip", "install", "-q", "--upgrade", f"ngapp[runner]=={self.update_to}"]
-            )
-        except subprocess.CalledProcessError as e:
-            self.log(f"update failed: {e}")
-            self.update_to = None
-            return
-        os.execv(sys.executable, [sys.executable, "-m", "ngapp.runner", *sys.argv[1:]])
+        check = ["ngapp.runner", "--check", *[a for a in sys.argv[1:] if a != "--rotate-token"]]
+        if update.install(self.software, self.client.download, check, self.log, {"ngapp": "[runner]"}):
+            self.exit_code = update.RESTART_CODE
+            self.shutdown()
+        self.update_to = None

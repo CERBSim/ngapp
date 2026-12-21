@@ -3,6 +3,7 @@
 import argparse
 import os
 import platform
+import shlex
 import shutil
 import signal
 import subprocess
@@ -79,7 +80,11 @@ def get_parser():
         help="host api services (compute envs with api=True) with their unix sockets in this directory; "
         "must be the backend's WEBAPP_SERVICES_DIR (runner on the backend host only)",
     )
-    parser.add_argument("--no-self-update", action="store_true")
+    parser.add_argument(
+        "--no-self-update", action="store_true",
+        help="do not install the build the backend ships (only runners started by install-service update)",
+    )
+    parser.add_argument("--check", action="store_true", help="check the installation and the connection, then exit")
     return parser
 
 
@@ -92,7 +97,8 @@ def install_service(args, argv: list[str]):
     unit_dir = Path.home() / ".config" / "systemd" / "user"
     unit_dir.mkdir(parents=True, exist_ok=True)
     run_args = [a for a in argv if a != "install-service"]
-    exec_start = " ".join([sys.executable, "-m", "ngapp.runner", *run_args])
+    builds = args.cache.resolve() / "builds"
+    exec_start = shlex.join([sys.executable, "-m", "ngapp.runner.launcher", str(builds), "ngapp.runner", *run_args])
     unit = unit_dir / "ngapp-runner.service"
     unit.write_text(
         "[Unit]\n"
@@ -144,6 +150,9 @@ def main(argv=None):
     work = args.work or args.cache / "work"
     work.mkdir(parents=True, exist_ok=True)
     client = BackendClient(args.host, args.token)
+    if args.check:
+        check(client)
+        return
     if args.rotate_token:
         write_token(args.token_file, client.rotate_token())
         log("runner token exchanged")
@@ -167,3 +176,17 @@ def main(argv=None):
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: runner.shutdown())
     runner.run()
+    if runner.exit_code:
+        sys.exit(runner.exit_code)
+
+
+def check(client: BackendClient):
+    """Used by the self-update before a new build becomes current: everything imports, the
+    arguments parse and the backend accepts the token and ships this build"""
+    from . import update
+
+    software = client.software()
+    if update.own_build() and software and update.build_id(software) != update.own_build():
+        print("the backend ships another build", file=sys.stderr)
+        sys.exit(1)
+    print("ok")

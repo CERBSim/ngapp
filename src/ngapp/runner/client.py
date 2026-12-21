@@ -137,6 +137,14 @@ class BackendClient:
         self.client.headers["X-Runner-Token"] = token
         return token
 
+    def software(self) -> dict:
+        """Wheels the backend ships for runners: name -> {filename, sha256, url}"""
+        r = self.client.get("/v2/runner/software")
+        if r.status_code in (401, 403):
+            raise Unauthorized(f"HTTP {r.status_code}: {_detail(r)}")
+        r.raise_for_status()
+        return r.json()
+
     def get_bytes(self, url: str) -> bytes:
         r = self.client.get(url, timeout=300)
         r.raise_for_status()

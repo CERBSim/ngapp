@@ -7,6 +7,7 @@ from ngapp.runner import cli
 
 class FakeRunner:
     created = []
+    exit_code = 0
 
     def __init__(self, client, cache, sandbox, **kwargs):
         self.kwargs = kwargs
