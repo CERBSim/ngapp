@@ -102,15 +102,24 @@ def install(software: dict, download, check: list[str], log, extras: dict | None
     log(f"updating runner to build {build}")
     try:
         shutil.rmtree(d, ignore_errors=True)
-        subprocess.run([sys.executable, "-m", "venv", str(d)], check=True, capture_output=True, text=True)
+        python = str(d / "bin" / "python")
+        pip = [python, "-m", "pip"]
+        try:
+            subprocess.run([sys.executable, "-m", "venv", str(d)], check=True, capture_output=True, text=True)
+        except subprocess.CalledProcessError:
+            # no ensurepip (Debian without python3-venv): install with our own pip
+            shutil.rmtree(d, ignore_errors=True)
+            subprocess.run(
+                [sys.executable, "-m", "venv", "--without-pip", str(d)], check=True, capture_output=True, text=True
+            )
+            pip = [sys.executable, "-m", "pip", "--python", python]
         specs = []
         for name, s in software.items():
             dest = d / "wheels" / s["filename"]
             download(s["url"], dest, s["sha256"])
             specs.append(f"{dest}{(extras or {}).get(name, '')}")
-        python = str(d / "bin" / "python")
         subprocess.run(
-            [python, "-m", "pip", "install", "-q", "--disable-pip-version-check", *specs],
+            [*pip, "install", "-q", "--disable-pip-version-check", *specs],
             check=True, capture_output=True, text=True, timeout=CHECK_TIMEOUT,
         )
     except Exception as e:
