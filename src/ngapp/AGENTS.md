@@ -29,6 +29,7 @@ repository (not part of the installed package).
   positional arguments, every Quasar prop is a keyword argument with the
   prefix `ui_` in snake_case: `QInput(ui_label="Amount", ui_type="number",
   ui_model_value=ref)`. Props without `ui_` (`dense=True`) raise `TypeError`.
+  A string as child of an input is text next to it, not its label.
 - Events are methods that return the component: `QBtn("Run").on_click(run)`,
   `inp.on_update_model_value(changed)`. A handler takes no argument or the
   event (`ev.value`, `ev.component`).

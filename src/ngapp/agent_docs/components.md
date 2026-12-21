@@ -10,7 +10,8 @@ Every Quasar component exists as `Q<Name>` (`QBtn`, `QInput`, `QSelect`,
 `QCard`, `QTable`, `QDialog`, `QTabs`, ...). Rules:
 
 - Children are positional: `QCard(QCardSection("Title"), QCardActions(btn))`.
-  Strings are text children.
+  Strings are text children, also in inputs: `QInput("City")` shows the text
+  next to the field, the label of a field is `ui_label="City"`.
 - Props are keyword arguments `ui_<prop>` in snake_case; the names are the
   ones of the Quasar documentation (https://quasar.dev/vue-components):
   `label` is `ui_label`, `model-value` is `ui_model_value`, `no-caps` is
@@ -75,10 +76,12 @@ QTable(
         {"name": "t", "label": "Temperature", "field": "t"},
     ],
     ui_row_key="day", ui_flat=True, ui_dense=True,
+    ui_pagination={"rowsPerPage": 0},
 )
 ```
 
-Rows hold display values: format numbers in Python (a `format` function of a
+Without `ui_pagination` a QTable shows 5 rows per page; `rowsPerPage: 0` shows
+all rows. Rows hold display values: format numbers in Python (a `format` function of a
 column cannot be a Python function). `Table(ui_header=[...], ui_rows=[[...],
 ...])` takes lists of lists and has no pagination.
 
