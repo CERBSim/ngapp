@@ -3,11 +3,22 @@
 import asyncio
 import base64
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from typing import Any, Callable
 
 import numpy as np
 
-from ..utils import get_environment, read_file, write_file, EnvironmentType
+from ..observable import untracked
+from ..utils import (
+    EnvironmentType,
+    get_environment,
+    is_pyodide,
+    print_exception,
+    read_file,
+    write_file,
+)
 from .basecomponent import Component
 from .helper_components import Col, Div, Event, NumberInput, Row
 from .qcomponents import QBtn, QBtnGroup, QInput, QSlider, QToggle, QTooltip
@@ -861,6 +872,55 @@ _LOADING_BACKGROUND = (
 )
 
 
+# Scene builds run one at a time: in parallel they compete for the GIL and the
+# data their scenes share, and each would take as long as all together.
+_scene_lock = threading.RLock()
+_scene_waiting = 0
+_scene_cond = threading.Condition()
+_scene_builder = ThreadPoolExecutor(1, thread_name_prefix="scene-build")
+
+
+@contextmanager
+def _scene_build():
+    global _scene_waiting
+    if is_pyodide():
+        # one thread: a handler that runs while a build awaits the browser cannot wait for it
+        yield
+        return
+    with _scene_cond:
+        _scene_waiting += 1
+    try:
+        with _scene_lock:
+            yield
+    finally:
+        with _scene_cond:
+            _scene_waiting -= 1
+            _scene_cond.notify_all()
+
+
+def run_when_idle(fn: Callable[[], Any]):
+    """Wait until no :class:`WebgpuComponent` builds a scene, run ``fn`` and
+    return its result. Scene builds wait for ``fn``, so split background work
+    into short steps. Call it from a thread of your own, not from an event
+    handler. In pyodide (no threads) it just runs ``fn``.
+
+    >>> def prepare():
+    ...     for data in datasets:
+    ...         run_when_idle(data.compute)
+    >>> threading.Thread(target=prepare, daemon=True).start()
+    """
+    if is_pyodide():
+        return fn()
+    while True:
+        with _scene_cond:
+            _scene_cond.wait_for(lambda: _scene_waiting == 0)
+        with _scene_lock:
+            with _scene_cond:
+                if _scene_waiting:
+                    continue
+            return fn()
+
+
 class WebgpuComponent(Component):
     """GPU-accelerated 3D canvas for interactive scientific visualization.
 
@@ -902,6 +962,21 @@ class WebgpuComponent(Component):
             # Render the scene on the canvas
             canvas.draw(scene)
 
+    Several views
+    -------------
+
+    Views that are not shown all the time (tabs, dialogs) take an observable
+    ``visible``. A scene drawn while it is False is kept and built when it
+    becomes True, so hidden views cost nothing:
+
+    .. code-block:: python
+
+            view = WebgpuComponent(visible=computed(lambda: tab.value == "mesh"))
+
+    Without it the view always counts as visible. The scenes of all views are
+    built one after the other. Use :func:`run_when_idle` for background work
+    that should give way to them.
+
     You can subclass :class:`WebgpuComponent` and override
     :meth:`click`, :meth:`mousedown`, :meth:`mouseup`, or
     :meth:`mouseout` to react to user input on the canvas.
@@ -910,7 +985,8 @@ class WebgpuComponent(Component):
     # canvas background per theme (matches ngsolve_gui's VIEWPORT_CLEAR)
     _THEME_CLEAR = {"light": (0.933, 0.945, 0.961), "dark": (0.290, 0.333, 0.400)}
 
-    def __init__(self, width="800px", height="600px", auto_theme=True, **kwargs):
+    def __init__(self, width="800px", height="600px", auto_theme=True, visible=None,
+                 **kwargs):
         global canvas_counter
         super().__init__("canvas", **kwargs)
         if "ui_style" not in kwargs:
@@ -925,6 +1001,10 @@ class WebgpuComponent(Component):
         # scene must be set in draw
         self.scene = None
         self.canvas = None
+        self._scene_pending = False  # drawn, but not built on the canvas yet
+        self._visible = visible
+        if visible is not None:
+            visible.on_change(self._visible_changed)
         self.auto_theme = auto_theme
         self._theme_observer = None
         self._theme_proxy = None
@@ -1031,6 +1111,9 @@ class WebgpuComponent(Component):
 
         if self.canvas:
             self.canvas.update_html_canvas(html_canvas)
+            if self._scene_pending:
+                self._build_scene()
+                return
             # Lightweight reconnect: re-wire callbacks + reinstall JS engine
             # without rebuilding render pipelines.
             if self.scene is not None:
@@ -1094,21 +1177,52 @@ class WebgpuComponent(Component):
                     {"storage": self.storage._dump_metadata()}
                 )
             self.scene = scene
-        elif self.canvas:
-            if self.scene not in [None, scene]:
-                self.scene.cleanup()
-            self.scene = draw.Draw(scene, self.canvas)
-            self.scene.input_handler.set_canvas(self.canvas.canvas)
-            self.scene.input_handler.on_mousedown(self.mousedown)
-            self.scene.input_handler.on_mouseup(self.mouseup)
-            self.scene.input_handler.on_mouseout(self.mouseout)
-            self.scene.input_handler.on_click(self.click)
+        else:
+            old, self.scene = self.scene, scene
+            if old not in [None, scene] and old.canvas is not None:
+                old.cleanup()
+            self._scene_pending = True
+            if self.canvas:
+                self._build_scene()
+        return self.scene
+
+    def _build_scene(self):
+        """Build the pending scene on the canvas, unless the view is hidden."""
+        from webgpu import draw
+
+        if self._visible is not None and not untracked(lambda: self._visible.value):
+            return
+        with _scene_build():
+            if not self._scene_pending:
+                return
+            self._scene_pending = False
+            scene = draw.Draw(self.scene, self.canvas)
+            scene.input_handler.set_canvas(self.canvas.canvas)
+            scene.input_handler.on_mousedown(self.mousedown)
+            scene.input_handler.on_mouseup(self.mouseup)
+            scene.input_handler.on_mouseout(self.mouseout)
+            scene.input_handler.on_click(self.click)
             # (Re-)apply user handlers registered via on_click/on_hover/etc.
             for event, cb, mods in self._event_handlers:
                 self._wire_event(event, cb, mods)
-        else:
-            self.scene = scene
-        return self.scene
+
+    def _visible_changed(self, visible, _old):
+        # without an html canvas (not mounted) connect_webgpu builds the scene
+        if not visible or not self._scene_pending:
+            return
+        if self.canvas is None or self.canvas.canvas is None:
+            return
+        if is_pyodide():
+            self._build_scene()
+            return
+
+        def build():
+            try:
+                self._build_scene()
+            except Exception as e:
+                print_exception(e)
+
+        _scene_builder.submit(build)
 
     # -- Input event API --
 

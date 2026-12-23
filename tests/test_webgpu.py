@@ -27,3 +27,50 @@ def test_webgpu_triangle(page: Page, app) -> None:
 
     # Compare against the stored baseline
     assert_matches_baseline(page, app.canvas, "triangle.png")
+
+
+def test_hidden_view_builds_its_scene_when_shown(monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    import webgpu.draw
+    from ngapp.components.visualization import WebgpuComponent, run_when_idle
+    from ngapp.observable import Observable, effect
+
+    built, started, release = [], threading.Event(), threading.Event()
+
+    def build(scene, canvas):
+        built.append(scene.name)
+        started.set()
+        assert release.wait(5)
+        return scene
+
+    def scene(name):
+        handler = SimpleNamespace(**{k: lambda *a: None for k in (
+            "set_canvas", "on_mousedown", "on_mouseup", "on_mouseout", "on_click")})
+        return SimpleNamespace(name=name, canvas=None, input_handler=handler)
+
+    monkeypatch.setattr(webgpu.draw, "Draw", build)
+    visible = Observable(False)
+    view = WebgpuComponent(visible=visible)
+    view.canvas = SimpleNamespace(canvas=object())
+    draws = []
+
+    def draw():
+        draws.append(1)
+        view.draw(scene("first"))
+        view.draw(scene("second"))
+
+    effect(draw)
+    assert built == []
+    visible.value = True
+    assert started.wait(5)
+    # background work waits for the scene
+    idle = threading.Thread(target=run_when_idle, args=(lambda: built.append("idle"),))
+    idle.start()
+    idle.join(0.1)
+    assert built == ["second"]
+    release.set()
+    idle.join(5)
+    assert built == ["second", "idle"]
+    assert len(draws) == 1  # visible is no dependency of the drawing effect

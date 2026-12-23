@@ -67,6 +67,10 @@ view.effect(draw)
 - For a change of values keep the renderers, change their data and call
   `view.scene.render()` (or `view.scene.redraw()` when the data behind them
   changed in place). A new scene resets the camera of the user.
+- Views in tabs or dialogs: `WebgpuComponent(visible=computed(lambda: tab.value == "mesh"))`.
+  A scene drawn while `visible` is False is built when it becomes True. Scenes
+  of all views are built one after the other; `run_when_idle(fn)` (same module)
+  runs a short step of background work, from your own thread, when none is built.
 - `view.on_click(cb)`, `on_hover(cb)`, `on_pick(cb(point, event))` report
   clicks on the canvas.
 - NGSolve meshes and fields: renderers of `ngsolve_webgpu`
